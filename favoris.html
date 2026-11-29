@@ -7,12 +7,12 @@
 <style>
   :root {
     --bg: #ffffff; --fg: #1d2330; --muted: #5d6675; --border: #d9dee6;
-    --panel: #f6f7f9; --accent: #2457c5; --confirme: #11865a; --probable: #d97706; --favori: #e0a800;
+    --panel: #f6f7f9; --accent: #2457c5; --confirme: #11865a; --probable: #d97706; --favori: #e0a800; --non800: #7b8494;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #12161d; --fg: #e8ebf0; --muted: #9aa3b2; --border: #2e3542;
-      --panel: #181d26; --accent: #7aa2ff; --confirme: #2fbf84; --probable: #f59e0b; --favori: #ffcc33;
+      --panel: #181d26; --accent: #7aa2ff; --confirme: #2fbf84; --probable: #f59e0b; --favori: #ffcc33; --non800: #8a93a3;
     }
   }
   * { box-sizing: border-box; }
@@ -33,6 +33,7 @@
   .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 600; margin-top: 4px; }
   .badge.confirme { background: var(--confirme); }
   .badge.probable { background: var(--probable); }
+  .badge.non { background: var(--non800); }
   .absente .ligne.alerte { color: var(--probable); }
   .retirer { font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--border); border-radius: 8px;
     background: var(--bg); color: var(--muted); padding: 3px 9px; flex: none; }
@@ -58,10 +59,19 @@ const echapper = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', 
 const reseauDe = p => p.reseau || p.operateur || 'Inconnu';
 
 let favoris = {};
+let verifications = {};   // vérifications sur place faites depuis la carte
 let stations = null;   // clé → propriétés actuelles (null tant que les données ne sont pas chargées)
 
 function lireFavoris() {
   try { favoris = JSON.parse(localStorage.getItem(CLE_FAVORIS)) || {}; } catch { favoris = {}; }
+}
+function lireVerifications() {
+  try { verifications = JSON.parse(localStorage.getItem('bornes800v.verifications')) || {}; } catch { verifications = {}; }
+}
+function badge(p, cle) {
+  const v = verifications[cle];
+  if (v) return v.statut === 'oui' ? ['confirme', '800 V vérifié sur place'] : ['non', 'Pas 800 V (vérifié sur place)'];
+  return p.niveau === 'confirme' ? ['confirme', '800 V confirmé'] : ['probable', '800 V probable'];
 }
 function enregistrerFavoris() {
   try { localStorage.setItem(CLE_FAVORIS, JSON.stringify(favoris)); } catch {}
@@ -83,7 +93,7 @@ function afficher() {
       </div>
       ${lieu ? `<div class="ligne">${echapper(lieu)}</div>` : ''}
       <div class="ligne"><span class="kw">${echapper((p || f).kw_texte || `${(p || f).kw} kW`)}</span> · ${echapper(p ? reseauDe(p) : f.reseau)}${p && p.pdc ? ` · ${p.pdc} point${p.pdc > 1 ? 's' : ''} de charge` : ''}</div>
-      ${p ? `<span class="badge ${p.niveau}">${p.niveau === 'confirme' ? '800 V confirmé' : '800 V probable'}</span>` : ''}
+      ${p ? `<span class="badge ${badge(p, cle)[0]}">${badge(p, cle)[1]}</span>` : ''}
       ${absente ? '<div class="ligne alerte">Absente des données actuelles (station retirée ou déplacée)</div>' : ''}
       <div class="liens">
         <a class="carte" href="index.html?borne=${lat},${lon}">Voir sur la carte</a>
@@ -102,9 +112,10 @@ document.getElementById('liste').addEventListener('click', e => {
   afficher();
 });
 // Favoris modifiés depuis la carte ouverte dans un autre onglet
-addEventListener('storage', e => { if (e.key === CLE_FAVORIS) { lireFavoris(); afficher(); } });
+addEventListener('storage', e => { if (e.key === CLE_FAVORIS || e.key === 'bornes800v.verifications') { lireFavoris(); lireVerifications(); afficher(); } });
 
 lireFavoris();
+lireVerifications();
 afficher();
 fetch('bornes_800v.geojson').then(r => r.json()).then(donnees => {
   stations = new Map(donnees.features.map(f => {
