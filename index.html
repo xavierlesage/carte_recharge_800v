@@ -10,13 +10,13 @@
   :root {
     --bg: #ffffff; --fg: #1d2330; --muted: #5d6675; --border: #d9dee6;
     --panel: rgba(255,255,255,.96); --confirme: #11865a; --probable: #d97706;
-    --accent: #2457c5; --favori: #e0a800; --tile-filter: none;
+    --accent: #2457c5; --favori: #e0a800; --non800: #7b8494; --tile-filter: none;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #12161d; --fg: #e8ebf0; --muted: #9aa3b2; --border: #2e3542;
       --panel: rgba(22,27,35,.96); --confirme: #2fbf84; --probable: #f59e0b;
-      --accent: #7aa2ff; --favori: #ffcc33; --tile-filter: brightness(.75) contrast(1.1) saturate(.8);
+      --accent: #7aa2ff; --favori: #ffcc33; --non800: #8a93a3; --tile-filter: brightness(.75) contrast(1.1) saturate(.8);
     }
   }
   * { box-sizing: border-box; }
@@ -38,6 +38,7 @@
     border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
   .pastille.confirme { background: var(--confirme); }
   .pastille.probable { background: var(--probable); }
+  .pastille.non { background: var(--non800); }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   #compteur { font-weight: 600; margin: 0; }
   .combo { position: relative; }
@@ -69,6 +70,8 @@
   .borne-icone {border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .borne-icone.confirme { background: var(--confirme); }
   .borne-icone.probable { background: var(--probable); }
+  .borne-icone.non { background: var(--non800); }
+  .borne-icone.verifie { display: grid; place-items: center; color: #fff; font: 700 10px/1 system-ui, sans-serif; }
   .borne-icone.favori { box-shadow: 0 0 0 3px var(--favori), 0 1px 5px rgba(0,0,0,.5); }
 
   .marker-cluster { border-radius: 50%; background: color-mix(in srgb, var(--accent) 35%, transparent);
@@ -80,6 +83,8 @@
   .marker-cluster.mixte-probable div { background: var(--probable); }
   .marker-cluster.mixte-probable { background: color-mix(in srgb, var(--probable) 35%, transparent); }
   .marker-cluster.tout-confirme div { background: var(--confirme); }
+  .marker-cluster.tout-non div { background: var(--non800); }
+  .marker-cluster.tout-non { background: color-mix(in srgb, var(--non800) 35%, transparent); }
   .marker-cluster.tout-confirme { background: color-mix(in srgb, var(--confirme) 35%, transparent); }
 
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--fg); }
@@ -91,6 +96,15 @@
   .popup .badge.confirme { background: var(--confirme); }
   .popup .badge.probable { background: var(--probable); }
   .popup .raison { font-size: 12px; color: var(--muted); }
+  .popup .badge.non { background: var(--non800); }
+  .popup .verif { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .popup .verif-titre { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+  .popup .verif-boutons { display: flex; gap: 6px; }
+  .popup .verif-boutons button { flex: 1; font-weight: 600; padding: 6px 4px; }
+  .popup .verif-boutons button[data-statut="oui"] { color: var(--confirme); border-color: var(--confirme); }
+  .popup .verif-boutons button[data-statut="non"] { color: var(--non800); border-color: var(--non800); }
+  .popup .verif-etat { font-size: 12.5px; margin-bottom: 6px; }
+  .popup .verif-annuler { font-size: 12.5px; padding: 4px 8px; }
   .popup .btn-favori { width: 100%; margin-top: 8px; font-weight: 600; }
   .popup .btn-favori[aria-pressed="true"] { color: var(--favori); border-color: var(--favori); }
   .popup .liens { display: flex; gap: 8px; margin-top: 8px; }
@@ -130,6 +144,7 @@
       <legend>Compatibilité 800 V</legend>
       <label class="niveau"><input type="checkbox" value="confirme" checked> <span class="pastille confirme"></span> Confirmée (réseau 800 V+)</label>
       <label class="niveau"><input type="checkbox" value="probable" checked> <span class="pastille probable"></span> Probable (à vérifier)</label>
+      <label class="niveau"><input type="checkbox" value="non"> <span class="pastille non"></span> Pas 800 V (vérifié sur place)</label>
     </fieldset>
     <fieldset>
       <legend>Puissance minimale : <span id="pmin-val">150</span> kW</legend>
@@ -167,9 +182,10 @@ const groupe = L.markerClusterGroup({
   maxClusterRadius: 50, showCoverageOnHover: false,
   iconCreateFunction(cluster) {
     const enfants = cluster.getAllChildMarkers();
-    const confirmes = enfants.filter(m => m.borne.niveau === 'confirme').length;
+    const confirmes = enfants.filter(m => niveauDe(m.borne, m.cle) === 'confirme').length;
     const n = enfants.length;
-    const classe = confirmes === n ? 'tout-confirme' : confirmes === 0 ? 'mixte-probable' : '';
+    const non = enfants.filter(m => niveauDe(m.borne, m.cle) === 'non').length;
+    const classe = confirmes === n ? 'tout-confirme' : non === n ? 'tout-non' : confirmes === 0 ? 'mixte-probable' : '';
     const taille = n < 10 ? 34 : n < 100 ? 40 : 48;
     return L.divIcon({ html: `<div><span>${n}</span></div>`, className: `marker-cluster ${classe}`,
       iconSize: [taille, taille] });
@@ -182,7 +198,11 @@ const reseauDe = p => p.reseau || p.operateur || 'Inconnu';
 const puissanceDe = p => p.kw_texte || `${p.kw} kW`;
 
 function popup(p, lat, lon) {
-  const libelle = p.niveau === 'confirme' ? '800 V confirmé' : '800 V probable';
+  const cle = cleBorne(lat, lon);
+  const v = verifications[cle];
+  const niveau = niveauDe(p, cle);
+  const libelle = v ? (v.statut === 'oui' ? '800 V vérifié sur place' : 'Pas 800 V (vérifié sur place)')
+    : niveau === 'confirme' ? '800 V confirmé' : '800 V probable';
   const lieu = p.adresse || p.commune;
   return `<div class="popup">
     <h2>${echapper(p.nom || reseauDe(p))}</h2>
@@ -192,10 +212,11 @@ function popup(p, lat, lon) {
     ${p.tension ? `<div class="ligne">Tension max déclarée : ${p.tension} V</div>` : ''}
     ${p.horaires ? `<div class="ligne">Horaires : ${echapper(p.horaires)}</div>` : ''}
     ${p.mise_en_service ? `<div class="ligne">Mise en service : ${echapper(p.mise_en_service)}</div>` : ''}
-    <span class="badge ${p.niveau}">${libelle}</span>
-    <div class="raison">${echapper(p.raison)}</div>
+    <span class="badge ${niveau}">${libelle}</span>
+    <div class="raison">${v ? `Classement d'origine : 800 V ${p.niveau === 'confirme' ? 'confirmé' : 'probable'} · ` : ''}${echapper(p.raison)}</div>
     ${p.source ? `<div class="raison">Source : ${echapper(p.source)}${p.source === 'OpenStreetMap' ? ' (données contributives, à vérifier)' : ''}</div>` : ''}
-    ${boutonFavori(cleBorne(lat, lon))}
+    ${blocVerification(p, cle)}
+    ${boutonFavori(cle)}
     <div class="liens">
       <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}" target="_blank" rel="noopener">Google Maps</a>
       <a href="https://waze.com/ul?ll=${lat},${lon}&navigate=yes" target="_blank" rel="noopener">Waze</a>
@@ -213,6 +234,41 @@ let favoris = {};
 try { favoris = JSON.parse(localStorage.getItem(CLE_FAVORIS)) || {}; } catch {}
 const parCle = new Map();   // clé → marqueur
 
+// Vérifications sur place des stations « probables » : gardées dans le navigateur (localStorage),
+// par coordonnées comme les favoris. statut 'oui' → affichée en vert, 'non' → grise et masquée par défaut.
+const CLE_VERIFICATIONS = 'bornes800v.verifications';
+let verifications = {};
+try { verifications = JSON.parse(localStorage.getItem(CLE_VERIFICATIONS)) || {}; } catch {}
+const niveauDe = (p, cle) => {
+  const v = verifications[cle];
+  return v ? (v.statut === 'oui' ? 'confirme' : 'non') : p.niveau;
+};
+const dateFr = iso => new Date(iso).toLocaleDateString('fr-FR');
+
+function blocVerification(p, cle) {
+  const v = verifications[cle];
+  if (p.niveau !== 'probable' && !v) return '';
+  const contenu = v
+    ? `<div class="verif-etat">${v.statut === 'oui' ? '✓ 800 V' : '✗ Pas 800 V'}, vérifié par vous le ${dateFr(v.date)}</div>
+       <button class="verif-annuler" data-cle="${cle}" data-statut="">Annuler la vérification</button>`
+    : `<div class="verif-boutons">
+         <button data-cle="${cle}" data-statut="oui">✓ C'est du 800 V</button>
+         <button data-cle="${cle}" data-statut="non">✗ Pas du 800 V</button>
+       </div>`;
+  return `<div class="verif"><div class="verif-titre">Vérifié sur place ?</div>${contenu}</div>`;
+}
+function enregistrerVerifications() {
+  try { localStorage.setItem(CLE_VERIFICATIONS, JSON.stringify(verifications)); } catch {}
+}
+function definirVerification(cle, statut) {
+  const m = parCle.get(cle);
+  if (!statut) delete verifications[cle];
+  else verifications[cle] = { statut, date: new Date().toISOString().slice(0, 10),
+    nom: m ? m.borne.nom || reseauDe(m.borne) : '', reseau: m ? reseauDe(m.borne) : '' };
+  enregistrerVerifications();
+  if (m) m.setIcon(iconeBorne(m.borne, m.cle));
+}
+
 function enregistrerFavoris() {
   try { localStorage.setItem(CLE_FAVORIS, JSON.stringify(favoris)); } catch {}
 }
@@ -220,20 +276,34 @@ function boutonFavori(cle) {
   const actif = cle in favoris;
   return `<button class="btn-favori" data-cle="${cle}" aria-pressed="${actif}">${actif ? '★ Dans mes favoris' : '☆ Ajouter aux favoris'}</button>`;
 }
-function iconeBorne(p, favori) {
+function iconeBorne(p, cle) {
   const taille = p.kw >= 300 ? 20 : p.kw >= 200 ? 16 : 13;
-  return L.divIcon({ className: `borne-icone ${p.niveau}${favori ? ' favori' : ''}`, iconSize: [taille, taille] });
+  const v = verifications[cle];
+  return L.divIcon({ className: `borne-icone ${niveauDe(p, cle)}${v ? ' verifie' : ''}${cle in favoris ? ' favori' : ''}`,
+    iconSize: [taille, taille], html: v && taille >= 16 ? (v.statut === 'oui' ? '✓' : '✗') : '' });
 }
 function basculerFavori(cle) {
   const m = parCle.get(cle);
   if (cle in favoris) delete favoris[cle];
   else favoris[cle] = { nom: m.borne.nom || reseauDe(m.borne), reseau: reseauDe(m.borne), kw: m.borne.kw, kw_texte: m.borne.kw_texte, ajout: new Date().toISOString().slice(0, 10) };
   enregistrerFavoris();
-  if (m) m.setIcon(iconeBorne(m.borne, cle in favoris));
+  if (m) m.setIcon(iconeBorne(m.borne, cle));
   if (document.getElementById('seulement-favoris').checked) filtrer();
 }
 carte.on('popupopen', e => {
-  const bouton = e.popup.getElement().querySelector('.btn-favori');
+  const el = e.popup.getElement();
+  el.querySelectorAll('.verif button').forEach(b => b.addEventListener('click', () => {
+    const cle = b.dataset.cle, m = parCle.get(cle);
+    if (!m) return;
+    definirVerification(cle, b.dataset.statut);
+    // La station peut changer de catégorie (« Pas 800 V » est masqué par défaut) :
+    // on rouvre la fiche à jour hors des groupes pour qu'elle reste visible.
+    const { lat, lng } = m.getLatLng();
+    carte.closePopup();
+    filtrer();
+    L.popup().setLatLng([lat, lng]).setContent(popup(m.borne, lat, lng)).openOn(carte);
+  }));
+  const bouton = el.querySelector('.btn-favori');
   if (!bouton) return;
   bouton.addEventListener('click', () => {
     basculerFavori(bouton.dataset.cle);
@@ -245,10 +315,11 @@ carte.on('popupopen', e => {
 document.getElementById('seulement-favoris').addEventListener('change', filtrer);
 // Favoris modifiés depuis la page favoris.html ouverte dans un autre onglet
 addEventListener('storage', e => {
-  if (e.key !== CLE_FAVORIS) return;
-  try { favoris = JSON.parse(e.newValue) || {}; } catch { favoris = {}; }
-  marqueurs.forEach(m => m.setIcon(iconeBorne(m.borne, m.cle in favoris)));
-  if (document.getElementById('seulement-favoris').checked) filtrer();
+  if (e.key !== CLE_FAVORIS && e.key !== CLE_VERIFICATIONS) return;
+  try { favoris = JSON.parse(localStorage.getItem(CLE_FAVORIS)) || {}; } catch { favoris = {}; }
+  try { verifications = JSON.parse(localStorage.getItem(CLE_VERIFICATIONS)) || {}; } catch { verifications = {}; }
+  marqueurs.forEach(m => m.setIcon(iconeBorne(m.borne, m.cle)));
+  filtrer();
 });
 
 let reseauChoisi = '';   // '' = tous les réseaux
@@ -260,7 +331,7 @@ function filtrer() {
   const reseau = reseauChoisi;
   const seulementFavoris = document.getElementById('seulement-favoris').checked;
   document.getElementById('pmin-val').textContent = pmin;
-  const visibles = marqueurs.filter(m => niveaux.has(m.borne.niveau) && m.borne.kw >= pmin
+  const visibles = marqueurs.filter(m => niveaux.has(niveauDe(m.borne, m.cle)) && m.borne.kw >= pmin
     && (!reseau || reseauDe(m.borne) === reseau) && (!seulementFavoris || m.cle in favoris));
   groupe.clearLayers();
   groupe.addLayers(visibles);
@@ -279,7 +350,7 @@ fetch('bornes_800v.geojson').then(r => r.json()).then(donnees => {
     const [lon, lat] = f.geometry.coordinates;
     const p = f.properties;
     const cle = cleBorne(lat, lon);
-    const m = L.marker([lat, lon], { icon: iconeBorne(p, cle in favoris), title: `${reseauDe(p)} · ${puissanceDe(p)}` });
+    const m = L.marker([lat, lon], { icon: iconeBorne(p, cle), title: `${reseauDe(p)} · ${puissanceDe(p)}` });
     m.borne = p;
     m.cle = cle;
     parCle.set(cle, m);
